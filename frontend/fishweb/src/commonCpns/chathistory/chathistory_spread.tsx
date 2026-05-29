@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import './chathistory.scss';
 import { Input, Button, Avatar, List } from '@arco-design/web-react';
 import {
@@ -11,28 +11,118 @@ import {
   IconShrink,
   IconFullscreen,
   IconPlus,
-  IconMoreVertical,
 } from '@arco-design/web-react/icon';
 
-const ChatHistorySpread = () => {
-  const [dataSource, setDataSource] = useState(
-    new Array(8).fill(null).map(() => ({
-      title: 'Explain this script. Help me gain a better unders...',
-      description: 'Sep 20, 2023  14:25',
-      deleted: false,
-      isEditing: false,
-    }))
-  );
+const API_BASE = 'http://localhost:8000';
 
+interface SessionItem {
+  id: string;
+  title: string;
+  created_at: string;
+  user_id: string;
+  deleted?: boolean;
+  isEditing?: boolean;
+}
+
+const ChatHistorySpread = () => {
+  const [dataSource, setDataSource] = useState<SessionItem[]>([]);
   const [loading, setLoading] = useState(false);
-  const [selectedRow, setSelectedRow] = useState(null);
-  const [isEditing, setIsEditing] = useState(false); // 用于跟踪编辑状态的状态变量
+  const [selectedRow, setSelectedRow] = useState<number | null>(null);
   const [editedTitle, setEditedTitle] = useState('');
   const [isShrink, setisShrink] = useState(true);
 
-  const render = (actions: any, item: any, index: any) => (
+  useEffect(() => {
+    fetchSessions();
+  }, []);
+
+  const fetchSessions = async () => {
+    try {
+      const res = await fetch(`${API_BASE}/sessions/`);
+      if (res.ok) {
+        const data: SessionItem[] = await res.json();
+        setDataSource(data.map((s) => ({ ...s, deleted: false, isEditing: false })));
+      }
+    } catch {
+      setDataSource([]);
+    }
+  };
+
+  const formatDate = (iso: string) => {
+    try {
+      return new Date(iso).toLocaleString();
+    } catch {
+      return iso;
+    }
+  };
+
+  const handleEditTitle = (index: number) => {
+    const newDataSource = [...dataSource];
+    newDataSource[index].isEditing = true;
+    setEditedTitle(newDataSource[index].title);
+    setSelectedRow(index);
+    setDataSource(newDataSource);
+  };
+
+  const handleSaveTitle = async (index: number) => {
+    const newDataSource = [...dataSource];
+    const session = newDataSource[index];
+    newDataSource[index].title = editedTitle;
+    newDataSource[index].isEditing = false;
+    setDataSource(newDataSource);
+    setSelectedRow(null);
+    try {
+      await fetch(`${API_BASE}/sessions/${session.id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ title: editedTitle }),
+      });
+    } catch {}
+  };
+
+  const handleDeleteRow = (index: number) => {
+    const newDataSource = [...dataSource];
+    newDataSource[index].deleted = true;
+    newDataSource[index].title = 'Delete this record?';
+    setDataSource(newDataSource);
+    setTimeout(() => setSelectedRow(null), 0);
+  };
+
+  const handleConfirmDelete = async (index: number) => {
+    const session = dataSource[index];
+    const newDataSource = [...dataSource];
+    newDataSource.splice(index, 1);
+    setDataSource(newDataSource);
+    setTimeout(() => setSelectedRow(null), 0);
+    try {
+      await fetch(`${API_BASE}/sessions/${session.id}`, { method: 'DELETE' });
+    } catch {}
+  };
+
+  const handleCancelDelete = (index: number) => {
+    const newDataSource = [...dataSource];
+    newDataSource[index].deleted = false;
+    setDataSource(newDataSource);
+  };
+
+  const handleSelectRow = (index: number) => setSelectedRow(index);
+
+  const handleNewSession = async () => {
+    try {
+      const res = await fetch(`${API_BASE}/sessions/`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ title: 'New Session', user_id: 'admin' }),
+      });
+      if (res.ok) {
+        const session: SessionItem = await res.json();
+        setDataSource((prev) => [...prev, { ...session, deleted: false, isEditing: false }]);
+      }
+    } catch {}
+  };
+
+  const render = (actions: any, item: SessionItem, index: number) => (
     <List.Item
-      key={index}
+      key={item.id}
       actions={actions}
       className={`list-item ${index === selectedRow ? 'selected' : ''} ${
         item.deleted ? 'deleted' : ''
@@ -50,22 +140,22 @@ const ChatHistorySpread = () => {
           )
         }
         title={
-          item.isEditing ? ( // 当编辑时显示输入字段
+          item.isEditing ? (
             <Input
               disabled={false}
               value={editedTitle}
-              onChange={(editedTitle) => setEditedTitle(editedTitle)}
+              onChange={(val) => setEditedTitle(val)}
             />
           ) : (
-            item.title // 正常情况下显示标题
+            item.title
           )
         }
-        description={item.isEditing ? '' : item?.description}
+        description={item.isEditing ? '' : formatDate(item.created_at)}
       />
 
       {index === selectedRow && !item.deleted ? (
         <>
-          {item.isEditing ? ( // Display Save button during editing
+          {item.isEditing ? (
             <div className="deleteIcon">
               <span
                 className="list-demo-actions-icon adjustaa"
@@ -75,7 +165,7 @@ const ChatHistorySpread = () => {
               </span>
             </div>
           ) : (
-            <span // Display Edit button when not editing
+            <span
               className="list-demo-actions-icon bdjust"
               onClick={() => handleEditTitle(index)}
             >
@@ -83,7 +173,6 @@ const ChatHistorySpread = () => {
             </span>
           )}
           {item.isEditing ? (
-            // Display Save button during editing
             <div className="deleteIconb">
               <span
                 className="list-demo-actions-icon adjustbb"
@@ -95,121 +184,31 @@ const ChatHistorySpread = () => {
           ) : (
             <span
               className="list-demo-actions-icon bdjustb"
-              onClick={() => {
-                handleDeleteRow(index);
-              }}
+              onClick={() => handleDeleteRow(index)}
             >
               <IconDelete />
             </span>
           )}
         </>
       ) : (
-        // 根据 isDeleted 属性渲染不同的内容
         <>
-          {item.isEditing ? (
-            <div className="deleteIcon">
-              <span
-                className="list-demo-actions-icon adjust"
-                onClick={() => {
-                  handleConfirmDelete(index);
-                }}
-              >
-                <IconCheck />
-              </span>
-              <span className="list-demo-actions-icon adjust">
-                <IconClose
-                  onClick={() => {
-                    handleCancelDelete(index);
-                  }}
-                />
-              </span>
-            </div>
-          ) : item.deleted ? (
-            <div className="deleteIconn ">
+          {item.deleted && (
+            <div className="deleteIconn">
               <span
                 className="list-demo-actions-icon bdjust"
-                onClick={() => {
-                  handleConfirmDelete(index);
-                }}
+                onClick={() => handleConfirmDelete(index)}
               >
                 <IconCheck />
               </span>
               <span className="list-demo-actions-icon bdjustb">
-                <IconClose
-                  onClick={() => {
-                    handleCancelDelete(index);
-                  }}
-                />
+                <IconClose onClick={() => handleCancelDelete(index)} />
               </span>
             </div>
-          ) : (
-            ''
           )}
         </>
       )}
     </List.Item>
   );
-  const handleEditTitle = (index: any) => {
-    const newDataSource = [...dataSource];
-    newDataSource[index].isEditing = true;
-    setEditedTitle(newDataSource[index].title);
-    setSelectedRow(index);
-    setDataSource(newDataSource);
-  };
-
-  const handleSaveTitle = (index: any) => {
-    const newDataSource = [...dataSource];
-    newDataSource[index].title = editedTitle;
-    newDataSource[index].isEditing = false;
-    setDataSource(newDataSource);
-    setSelectedRow(null);
-  };
-  const handleConfirmDelete = (index: any) => {
-    // 复制当前数据源
-    const newDataSource = [...dataSource];
-
-    // 直接从数据源中删除数据项
-    newDataSource.splice(index, 1);
-
-    // 更新数据源
-    setDataSource(newDataSource);
-
-    // 解决异步问题
-    setTimeout(() => {
-      setSelectedRow(null);
-    }, 0);
-  };
-  const handleCancelDelete = (index: any) => {
-    // 复制当前数据源
-    const newDataSource = [...dataSource];
-    // 取消删除标志，恢复原始状态
-    newDataSource[index].deleted = false;
-    newDataSource[index].title =
-      'Explain this script. Help me gain a better unders...';
-    newDataSource[index].description = 'Sep 20, 2023  14:25';
-    console.log(newDataSource[index]);
-    // 更新数据源
-    setDataSource(newDataSource);
-  };
-  const handleSelectRow = (index: any) => {
-    setSelectedRow(index);
-  };
-  const handleDeleteRow = (index: any) => {
-    console.log(index);
-
-    const newDataSource = [...dataSource];
-
-    newDataSource[index].deleted = true;
-    newDataSource[index].title = 'Delete this record?';
-    newDataSource[index].description = 'This action is irreversible.';
-    console.log(newDataSource[index]);
-    // 更新数据源
-    setDataSource(newDataSource);
-    //解决异步问题
-    setTimeout(() => {
-      setSelectedRow(null);
-    }, 0);
-  };
 
   const footer = (
     <div
@@ -220,30 +219,25 @@ const ChatHistorySpread = () => {
         cursor: 'pointer',
         marginBottom: '10px',
       }}
-      onClick={() => setLoading(!loading)}
-      onKeyDown={(e) => {
-        const keyCode = e.keyCode || e.which;
-        if (keyCode === 13) {
-          // enter
-          setLoading(!loading);
-        }
+      onClick={() => {
+        setLoading(true);
+        fetchSessions().finally(() => setLoading(false));
       }}
     >
       {loading ? (
         <span style={{ color: 'var(--color-text-3)' }}>
-          <IconLoading
-            style={{ marginRight: 8, color: 'rgb(var(--arcoblue-6))' }}
-          />
+          <IconLoading style={{ marginRight: 8, color: 'rgb(var(--arcoblue-6))' }} />
           loading...
         </span>
       ) : (
         <span className="list-demo-actions-button" tabIndex={0}>
-          More
+          Refresh
           <IconDown style={{ marginLeft: 8 }} />
         </span>
       )}
     </div>
   );
+
   return (
     <div className="chathistspread">
       <div className="boxheader">
@@ -254,44 +248,31 @@ const ChatHistorySpread = () => {
               shape="circle"
               type="secondary"
               icon={<IconFullscreen />}
-              onClick={() => {
-                setisShrink(false);
-              }}
+              onClick={() => setisShrink(false)}
             />
           ) : (
             <Button
               shape="circle"
               type="secondary"
               icon={<IconShrink />}
-              onClick={() => {
-                setisShrink(true);
-              }}
-            ></Button>
+              onClick={() => setisShrink(true)}
+            />
           )}
         </div>
         Chat History
         <div className="btncon">
           <Button
-            style={{
-              gap: '10px',
-              width: '76px',
-              borderRadius: '18px',
-              background: '#fff',
-            }}
+            style={{ gap: '10px', width: '76px', borderRadius: '18px', background: '#fff' }}
             shape="square"
             type="secondary"
             icon={<IconDelete />}
           />
           <Button
-            style={{
-              gap: '10px',
-              width: '76px',
-              borderRadius: '18px',
-              background: '#fff',
-            }}
+            style={{ gap: '10px', width: '76px', borderRadius: '18px', background: '#fff' }}
             shape="square"
             type="secondary"
             icon={<IconPlus />}
+            onClick={handleNewSession}
           />
         </div>
       </div>
