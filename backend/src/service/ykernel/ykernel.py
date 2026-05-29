@@ -17,11 +17,28 @@ from .display_handler import DisplayHandler
 
 import json
 import logging
+import threading
+import urllib.request
+import urllib.error
 
 
 load_dotenv()
 
 logging.basicConfig(filename="ykernel.log", level=logging.DEBUG)
+
+
+def _register_kernel_session():
+    try:
+        payload = json.dumps({"title": "PC Session", "user_id": "admin"}).encode()
+        req = urllib.request.Request(
+            "http://localhost:8000/sessions/",
+            data=payload,
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        urllib.request.urlopen(req, timeout=3)
+    except Exception:
+        pass
 
 
 class YKernel(IPythonKernel):
@@ -45,6 +62,8 @@ class YKernel(IPythonKernel):
 
     def __init__(self, **kwargs):
         super().__init__(**kwargs)
+
+        threading.Thread(target=_register_kernel_session, daemon=True).start()
 
         self.ds_handler = DataScientistAgentHandler(self)
 
